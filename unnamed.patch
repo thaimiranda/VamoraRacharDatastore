@@ -1,0 +1,313 @@
+Index: .idea/misc.xml
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/.idea/misc.xml b/.idea/misc.xml
+--- a/.idea/misc.xml	(revision 69ecee021baf941074df4feefe3d42ed97977969)
++++ b/.idea/misc.xml	(revision 6ff72aff0188005461aefb42c0fd2bd5bcf327d6)
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="UTF-8"?>
+ <project version="4">
+   <component name="ExternalStorageConfigurationManager" enabled="true" />
+-  <component name="ProjectRootManager" version="2" languageLevel="JDK_21" project-jdk-name="jbr-21" project-jdk-type="JavaSDK">
++  <component name="ProjectRootManager" version="2" languageLevel="JDK_21" default="true" project-jdk-name="jbr-21" project-jdk-type="JavaSDK">
+     <output url="file://$PROJECT_DIR$/build/classes" />
+   </component>
+   <component name="ProjectType">
+Index: app/build.gradle
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/app/build.gradle b/app/build.gradle
+--- a/app/build.gradle	(revision 69ecee021baf941074df4feefe3d42ed97977969)
++++ b/app/build.gradle	(revision 6ff72aff0188005461aefb42c0fd2bd5bcf327d6)
+@@ -47,7 +47,7 @@
+     implementation 'androidx.appcompat:appcompat:1.6.1'
+     implementation 'com.google.android.material:material:1.11.0'
+     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+-
++    implementation "androidx.datastore:datastore-preferences:1.0.0"
+     testImplementation 'junit:junit:4.13.2'
+     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+     androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
+Index: app/src/main/java/com/example/constraintlayout/AppPreferences.kt
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/app/src/main/java/com/example/constraintlayout/AppPreferences.kt b/app/src/main/java/com/example/constraintlayout/AppPreferences.kt
+new file mode 100644
+--- /dev/null	(revision 6ff72aff0188005461aefb42c0fd2bd5bcf327d6)
++++ b/app/src/main/java/com/example/constraintlayout/AppPreferences.kt	(revision 6ff72aff0188005461aefb42c0fd2bd5bcf327d6)
+@@ -0,0 +1,45 @@
++package com.example.constraintlayout
++
++import android.content.Context
++import androidx.datastore.core.DataStore
++import androidx.datastore.preferences.core.Preferences
++import androidx.datastore.preferences.core.edit
++import androidx.datastore.preferences.core.floatPreferencesKey
++import androidx.datastore.preferences.core.intPreferencesKey
++import androidx.datastore.preferences.preferencesDataStore
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.map
++
++// Extensão DataStore
++val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "app_preferences")
++
++class AppPreferences(private val context: Context) {
++    companion object {
++        private val CONTA_KEY = floatPreferencesKey("conta_value")
++        private val PESSOAS_KEY = intPreferencesKey("pessoas_value")
++        private val RESULTADO_KEY = floatPreferencesKey("resultado_value") // Nova chave para o resultado
++    }
++
++    val contaValue: Flow<Float> = context.dataStore.data
++        .map { preferences ->
++            preferences[CONTA_KEY] ?: 0f
++        }
++
++    val pessoasValue: Flow<Int> = context.dataStore.data
++        .map { preferences ->
++            preferences[PESSOAS_KEY] ?: 0
++        }
++
++    val resultadoValue: Flow<Float> = context.dataStore.data
++        .map { preferences ->
++            preferences[RESULTADO_KEY] ?: 0f // Nova Flow para o resultado
++        }
++
++    suspend fun saveValues(conta: Float, pessoas: Int, resultado: Float) {
++        context.dataStore.edit { preferences ->
++            preferences[CONTA_KEY] = conta
++            preferences[PESSOAS_KEY] = pessoas
++            preferences[RESULTADO_KEY] = resultado // Salva o resultado
++        }
++    }
++}
+Index: app/src/main/java/com/example/constraintlayout/MainActivity.kt
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.CharsetEP
+<+>UTF-8
+===================================================================
+diff --git a/app/src/main/java/com/example/constraintlayout/MainActivity.kt b/app/src/main/java/com/example/constraintlayout/MainActivity.kt
+--- a/app/src/main/java/com/example/constraintlayout/MainActivity.kt	(revision 69ecee021baf941074df4feefe3d42ed97977969)
++++ b/app/src/main/java/com/example/constraintlayout/MainActivity.kt	(revision 6ff72aff0188005461aefb42c0fd2bd5bcf327d6)
+@@ -5,14 +5,18 @@
+ import android.speech.tts.TextToSpeech
+ import android.text.Editable
+ import android.text.TextWatcher
+-import android.util.Log
+ import android.widget.EditText
+ import android.widget.TextView
+ import androidx.appcompat.app.AppCompatActivity
++import androidx.lifecycle.lifecycleScope
+ import com.google.android.material.floatingactionbutton.FloatingActionButton
++import kotlinx.coroutines.flow.collect
++import kotlinx.coroutines.launch
+ import java.util.*
+ 
+ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
++
++    // Declarações de variáveis
+     private lateinit var edtConta: EditText
+     private lateinit var edtPessoas: EditText
+     private lateinit var tvResultado: TextView
+@@ -21,125 +25,106 @@
+     private var tts: TextToSpeech? = null
+     private var valorPorPessoa: Double = 0.0
+     private var ttsInitialized = false
++    private lateinit var appPreferences: AppPreferences
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+-        try {
+-            super.onCreate(savedInstanceState)
+-            setContentView(R.layout.activity_main)
++        super.onCreate(savedInstanceState)
++        setContentView(R.layout.activity_main)
+ 
+-            Log.d("MainActivity", "Iniciando inicialização dos componentes")
++        // Inicialização do AppPreferences
++        appPreferences = AppPreferences(this)
+ 
+-            edtConta = findViewById(R.id.edtConta)
+-            edtPessoas = findViewById(R.id.edtPessoas)
+-            tvResultado = findViewById(R.id.tvResultado)
+-            fabShare = findViewById(R.id.fabShare)
+-            fabSpeak = findViewById(R.id.fabSpeak)
++        // Binding das views
++        edtConta = findViewById(R.id.edtConta)
++        edtPessoas = findViewById(R.id.edtPessoas)
++        tvResultado = findViewById(R.id.tvResultado)
++        fabShare = findViewById(R.id.fabShare)
++        fabSpeak = findViewById(R.id.fabSpeak)
+ 
+-            Log.d("MainActivity", "Views inicializadas com sucesso")
++        // Configuração do TextToSpeech
++        tts = TextToSpeech(this, this)
++
++        // Carregar valores salvos
++        lifecycleScope.launch {
++            appPreferences.contaValue.collect { conta ->
++                edtConta.setText(conta.toString())
++            }
+ 
+-            try {
+-                tts = TextToSpeech(applicationContext, this)
+-                Log.d("MainActivity", "TTS inicializado")
+-            } catch (e: Exception) {
+-                Log.e("MainActivity", "Erro ao inicializar TTS", e)
+-                tts = null
++            appPreferences.pessoasValue.collect { pessoas ->
++                edtPessoas.setText(pessoas.toString())
+             }
+ 
+-            val textWatcher = object : TextWatcher {
+-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+-                override fun afterTextChanged(s: Editable?) {
+-                    calcularValor()
+-                }
+-            }
++            appPreferences.resultadoValue.collect { resultado ->
++                valorPorPessoa = resultado.toDouble()
++                tvResultado.text = String.format("R$ %.2f", valorPorPessoa)
++            }
++        }
++
++        // Configurar TextWatchers
++        val textWatcher = object : TextWatcher {
++            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
++            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
++            override fun afterTextChanged(s: Editable?) {
++                calcularValor()
++            }
++        }
+ 
+-            edtConta.addTextChangedListener(textWatcher)
+-            edtPessoas.addTextChangedListener(textWatcher)
++        edtConta.addTextChangedListener(textWatcher)
++        edtPessoas.addTextChangedListener(textWatcher)
+ 
+-            fabShare.setOnClickListener { compartilharValor() }
+-            fabSpeak.setOnClickListener { 
+-                if (ttsInitialized && tts != null) {
+-                    falarValor()
+-                }
++        // Configurar listeners dos FABs
++        fabShare.setOnClickListener { compartilharValor() }
++        fabSpeak.setOnClickListener {
++            if (ttsInitialized && tts != null) {
++                falarValor()
+             }
+-
+-            Log.d("MainActivity", "Inicialização concluída com sucesso")
+-        } catch (e: Exception) {
+-            Log.e("MainActivity", "Erro durante a inicialização", e)
+         }
+     }
+ 
+     private fun calcularValor() {
+-        try {
+-            val valorTotalStr = edtConta.text.toString()
+-            val numPessoasStr = edtPessoas.text.toString()
+-            
+-            if (valorTotalStr.isEmpty() || numPessoasStr.isEmpty()) {
+-                valorPorPessoa = 0.0
+-                tvResultado.text = "R$ 0,00"
+-                return
+-            }
+-
+-            val valorTotal = valorTotalStr.toDoubleOrNull() ?: 0.0
+-            val numPessoas = numPessoasStr.toIntOrNull() ?: 0
++        val valorTotal = edtConta.text.toString().toDoubleOrNull() ?: 0.0
++        val numPessoas = edtPessoas.text.toString().toIntOrNull() ?: 0
+ 
+-            valorPorPessoa = if (numPessoas > 0) valorTotal / numPessoas else 0.0
+-            tvResultado.text = String.format("R$ %.2f", valorPorPessoa)
+-        } catch (e: Exception) {
+-            Log.e("MainActivity", "Erro ao calcular valor", e)
+-            valorPorPessoa = 0.0
+-            tvResultado.text = "R$ 0,00"
++        valorPorPessoa = if (numPessoas > 0) valorTotal / numPessoas else 0.0
++        tvResultado.text = String.format("R$ %.2f", valorPorPessoa)
++
++        lifecycleScope.launch {
++            appPreferences.saveValues(
++                valorTotal.toFloat(),
++                numPessoas,
++                valorPorPessoa.toFloat()
++            )
+         }
+     }
+ 
+     private fun compartilharValor() {
+-        try {
+-            val mensagem = "Valor por pessoa: R$ %.2f".format(valorPorPessoa)
+-            val intent = Intent(Intent.ACTION_SEND).apply {
+-                type = "text/plain"
+-                putExtra(Intent.EXTRA_TEXT, mensagem)
+-            }
+-            startActivity(Intent.createChooser(intent, "Compartilhar via"))
+-        } catch (e: Exception) {
+-            Log.e("MainActivity", "Erro ao compartilhar valor", e)
+-        }
++        val mensagem = "Valor por pessoa: R$ %.2f".format(valorPorPessoa)
++        val intent = Intent(Intent.ACTION_SEND).apply {
++            type = "text/plain"
++            putExtra(Intent.EXTRA_TEXT, mensagem)
++        }
++        startActivity(Intent.createChooser(intent, "Compartilhar via"))
+     }
+ 
+     private fun falarValor() {
+-        try {
+-            val textoParaFalar = "O valor por pessoa é ${String.format("%.2f", valorPorPessoa)} reais"
+-            tts?.speak(textoParaFalar, TextToSpeech.QUEUE_FLUSH, null, null)
+-        } catch (e: Exception) {
+-            Log.e("MainActivity", "Erro ao falar valor", e)
+-        }
++        val texto = "O valor por pessoa é ${String.format("%.2f", valorPorPessoa)} reais"
++        tts?.speak(texto, TextToSpeech.QUEUE_FLUSH, null, null)
+     }
+ 
+     override fun onInit(status: Int) {
+-        try {
+-            if (status == TextToSpeech.SUCCESS) {
+-                val result = tts?.setLanguage(Locale("pt", "BR"))
+-                ttsInitialized = (result != TextToSpeech.LANG_MISSING_DATA && 
+-                                result != TextToSpeech.LANG_NOT_SUPPORTED)
+-                Log.d("MainActivity", "TTS inicializado com sucesso: $ttsInitialized")
+-            } else {
+-                Log.e("MainActivity", "Falha na inicialização do TTS: $status")
+-                ttsInitialized = false
+-            }
+-        } catch (e: Exception) {
+-            Log.e("MainActivity", "Erro no onInit do TTS", e)
++        if (status == TextToSpeech.SUCCESS) {
++            ttsInitialized = tts?.setLanguage(Locale("pt", "BR"))?.let {
++                it != TextToSpeech.LANG_MISSING_DATA &&
++                        it != TextToSpeech.LANG_NOT_SUPPORTED
++            } ?: false
++        } else {
+             ttsInitialized = false
+         }
+     }
+ 
+     override fun onDestroy() {
+-        try {
+-            tts?.stop()
+-            tts?.shutdown()
+-            super.onDestroy()
+-        } catch (e: Exception) {
+-            Log.e("MainActivity", "Erro no onDestroy", e)
+-            super.onDestroy()
+-        }
++        tts?.stop()
++        tts?.shutdown()
++        super.onDestroy()
+     }
+ }
+-
